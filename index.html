@@ -121,6 +121,9 @@
   .skip:hover{color:var(--accent);border-color:var(--accent)}
   .jump{display:inline-flex;margin-top:14px;border:1px solid var(--accent);color:var(--accent);background:transparent;border-radius:99px;padding:7px 14px;font-size:13px;cursor:pointer}
   .jump:hover{background:var(--accent);color:var(--on-accent)}
+  .offer{display:inline-block;max-width:560px;text-align:center;border:1px dashed var(--border);border-radius:16px;padding:16px 18px}
+  .offer p{margin:0 0 10px;font-size:13px;line-height:1.5;color:var(--muted)}
+  .offer .jump{margin-top:2px;text-decoration:none}
   .pager{display:flex;justify-content:space-between;gap:12px;margin-top:40px;padding-top:18px;border-top:1px solid var(--border)}
   .pager button{border:0;background:transparent;cursor:pointer;font-size:13px;color:var(--muted);padding:4px 0;text-align:left;max-width:48%}
   .pager button:last-child{text-align:right}
@@ -527,10 +530,21 @@ async function run(text, chip){
 
 function guessLook(s){ s=s.toLowerCase(); if(/dark|night|black/.test(s)) return 'dark'; if(/pastel|soft|pink|lavender/.test(s)) return 'pastel'; if(/terminal|retro|hacker|code|green/.test(s)) return 'terminal'; if(/newspaper|news|print|black and white/.test(s)) return 'newspaper'; if(/reset|original|default|back/.test(s)) return 'original'; return null; }
 function guessWrite(s){ s=s.toLowerCase(); if(/poem|poetry|rhyme/.test(s)) return 'poem'; if(/summar|shorter|short|sentences|tl;?dr/.test(s)) return 'short'; if(/\b10\b|kid|child|simple|simply/.test(s)) return 'kid'; if(/bullet|list|points/.test(s)) return 'bullets'; return null; }
+/* ---------------- outside Claude: offer the Claude version for prompts that need live AI ---------------- */
+const CLAUDE_URL='https://claude.ai/artifact/LLqxC46ycv6PeXdyYC5LaB';
+const IN_CLAUDE = !!(window.claude && typeof window.claude.use==='function');
+function sendToClaude(text, fallbackNote){
+  if(IN_CLAUDE){ note(fallbackNote); return; }
+  const n=el('div','msg note'); const box=el('div','offer');
+  box.append(el('p',null,'This prompt needs live AI, which works on the Claude version of this site. Your prompt will be copied so you can paste it there.'));
+  const a=el('a','jump','Open in Claude ↗'); a.href=CLAUDE_URL; a.target='_blank'; a.rel='noopener';
+  a.addEventListener('click',()=>{ try{ navigator.clipboard.writeText(text).catch(()=>{}); }catch(e){} a.textContent='Prompt copied. Opening Claude…'; });
+  box.append(a); n.append(box); essayView.append(n); scrollToEnd();
+}
 async function doLook(text, chip){
   if(chip && chip.key){ const t=THEMES[chip.key]; applyTheme(t); note(chip.key==='original' ? 'Look reset to the original.' : 'Look changed to “'+t.name+'”. The essay’s words didn’t change.'); return; }
   const sample=await getSample();
-  if(!sample){ const lt=localTheme(text); if(lt){ applyTheme(lt); note('Look changed to “'+lt.name+'”. The essay’s words didn’t change.'); return; } note('Try a colour or a mood, like “pink background with green text”, “ocean”, “bubble gum” or “dark mode”.'); return; }
+  if(!sample){ const lt=localTheme(text); if(lt){ applyTheme(lt); note('Look changed to “'+lt.name+'”. The essay’s words didn’t change.'); return; } sendToClaude(text,'Try a colour or a mood, like “pink background with green text”, “ocean”, “bubble gum” or “dark mode”.'); return; }
   try{
     const v=await sample.json(
       'You are restyling a website that shows a student essay inside an AI chat interface. The visitor asked: "'+text+'".\n'+
@@ -555,7 +569,7 @@ async function doWrite(text, chip){
   const sample=await getSample();
   if(!sample){
     if(fbKey && FALLBACK[fbKey]){ body.textContent=FALLBACK[fbKey]; finish('fallback'); }
-    else { m.remove(); note('Live AI isn’t available in this view. Try asking for a summary, a poem, bullet points or to explain it like you’re 10.'); }
+    else { m.remove(); sendToClaude(text,'Live AI isn’t available right now. Try asking for a summary, a poem, bullet points or to explain it like you’re 10.'); }
     return;
   }
   try{
