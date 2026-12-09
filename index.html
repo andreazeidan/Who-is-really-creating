@@ -121,9 +121,6 @@
   .skip:hover{color:var(--accent);border-color:var(--accent)}
   .jump{display:inline-flex;margin-top:14px;border:1px solid var(--accent);color:var(--accent);background:transparent;border-radius:99px;padding:7px 14px;font-size:13px;cursor:pointer}
   .jump:hover{background:var(--accent);color:var(--on-accent)}
-  .offer{display:inline-block;max-width:560px;text-align:center;border:1px dashed var(--border);border-radius:16px;padding:16px 18px}
-  .offer p{margin:0 0 10px;font-size:13px;line-height:1.5;color:var(--muted)}
-  .offer .jump{margin-top:2px;text-decoration:none}
   .pager{display:flex;justify-content:space-between;gap:12px;margin-top:40px;padding-top:18px;border-top:1px solid var(--border)}
   .pager button{border:0;background:transparent;cursor:pointer;font-size:13px;color:var(--muted);padding:4px 0;text-align:left;max-width:48%}
   .pager button:last-child{text-align:right}
@@ -530,69 +527,48 @@ async function run(text, chip){
 
 function guessLook(s){ s=s.toLowerCase(); if(/dark|night|black/.test(s)) return 'dark'; if(/pastel|soft|pink|lavender/.test(s)) return 'pastel'; if(/terminal|retro|hacker|code|green/.test(s)) return 'terminal'; if(/newspaper|news|print|black and white/.test(s)) return 'newspaper'; if(/reset|original|default|back/.test(s)) return 'original'; return null; }
 function guessWrite(s){ s=s.toLowerCase(); if(/poem|poetry|rhyme/.test(s)) return 'poem'; if(/summar|shorter|short|sentences|tl;?dr/.test(s)) return 'short'; if(/\b10\b|kid|child|simple|simply/.test(s)) return 'kid'; if(/bullet|list|points/.test(s)) return 'bullets'; return null; }
-function lookPrompt(text){ return 'You are restyling a website that shows a student essay inside an AI chat interface. The visitor asked: "'+text+'".\n'+
-  'Return ONLY a JSON object with these keys: name (2-4 word name for the look), bg, panel, text, muted, border, accent, bubble (each a 6-digit hex colour like #1A2B3C), body and ui (each one of "serif", "sans", "mono").\n'+
-  'bg is the page background, panel the sidebar, bubble the prompt bubbles. text must have strong contrast with bg, panel and bubble; muted must still be readable on bg. Respect the request as closely as possible.'; }
-function writePrompt(text){ return 'Here is a student essay, "Who is really creating?" by Andrea Zeidan, about choices and ownership when creating with AI.\n\n<essay>\n'+ESSAY_TEXT+'\n</essay>\n\n'+
-  'A visitor to the essay website asks: "'+text+'"\n\n'+
-  'If they ask you to rewrite or transform the essay, return only the new version as plain text: no title, no markdown symbols like # or **, paragraphs separated by blank lines, and keep it under 450 words. '+
-  'Keep Andrea’s argument and keep classmates’ names (Leila, Alaia, Crystal) attached to the same ideas; never invent new quotes. '+
-  'If they ask a question instead, answer it directly in under 120 words of plain text.'; }
-function parseJSON(s){ const m=String(s||'').match(/\{[\s\S]*\}/); if(!m) return null; try{ return JSON.parse(m[0]); }catch(e){ return null; } }
-const lookNote = t => note('Look changed to “'+t.name+'”. The essay’s words didn’t change.');
-
-/* ---------------- outside Claude: send AI prompts to the Claude version ---------------- */
-const CLAUDE_URL='https://claude.ai/artifact/LLqxC46ycv6PeXdyYC5LaB';
-const IN_CLAUDE = !!(window.claude && typeof window.claude.use==='function');
-function sendToClaude(text){
-  if(IN_CLAUDE){ note('Live AI isn’t available right now. Try again in a moment.'); return; }
-  const n=el('div','msg note'); const box=el('div','offer');
-  box.append(el('p',null,'This prompt needs AI, which runs on the Claude version of this site. Your prompt will be copied so you can paste it there.'));
-  const a=el('a','jump','Open in Claude ↗'); a.href=CLAUDE_URL; a.target='_blank'; a.rel='noopener';
-  a.addEventListener('click',()=>{ try{ navigator.clipboard.writeText(text).catch(()=>{}); }catch(e){} a.textContent='Prompt copied. Opening Claude…'; });
-  box.append(a); n.append(box); essayView.append(n); scrollToEnd();
+async function doLook(text, chip){
+  if(chip && chip.key){ const t=THEMES[chip.key]; applyTheme(t); note(chip.key==='original' ? 'Look reset to the original.' : 'Look changed to “'+t.name+'”. The essay’s words didn’t change.'); return; }
+  const sample=await getSample();
+  if(!sample){ const lt=localTheme(text); if(lt){ applyTheme(lt); note('Look changed to “'+lt.name+'”. The essay’s words didn’t change.'); return; } note('Try a colour or a mood, like “pink background with green text”, “ocean”, “bubble gum” or “dark mode”.'); return; }
+  try{
+    const v=await sample.json(
+      'You are restyling a website that shows a student essay inside an AI chat interface. The visitor asked: "'+text+'".\n'+
+      'Return ONLY a JSON object with these keys: name (2-4 word name for the look), bg, panel, text, muted, border, accent, bubble (each a 6-digit hex colour like #1A2B3C), body and ui (each one of "serif", "sans", "mono").\n'+
+      'bg is the page background, panel the sidebar, bubble the prompt bubbles. text must have strong contrast with bg, panel and bubble; muted must still be readable on bg. Respect the request as closely as possible.',
+      {modelTier:'quick', cache:false});
+    const t=validTheme(v);
+    if(!t) throw new Error('bad theme');
+    applyTheme(t); note('AI restyled the site as “'+t.name+'”. The essay’s words didn’t change.');
+  }catch(e){ const lt=localTheme(text); if(lt){ applyTheme(lt); note('Look changed to “'+lt.name+'”. The essay’s words didn’t change.'); } else handleErr(e,'restyle'); }
 }
-function aiReply(extraTag){
-  const m=el('div','msg reply'); const head=replyHead('AI','AI','AI-generated',true);
-  if(extraTag) head.append(el('span','tag',extraTag));
-  const body=el('div','body pre'); const typing=el('div','typing'); typing.append(el('i'),el('i'),el('i')); body.append(typing);
+
+async function doWrite(text, chip){
+  const fbKey=(chip&&chip.key)||guessWrite(text);
+  const m=el('div','msg reply'); const head=replyHead('AI','AI','AI-generated',true); const body=el('div','body pre');
+  const typing=el('div','typing'); typing.append(el('i'),el('i'),el('i')); body.append(typing);
   m.append(head, body); essayView.append(m); scrollToEnd();
   const finish=(source)=>{
     const own=el('div','own');
     own.append(Object.assign(el('span'),{innerHTML:'Ideas: <b>Andrea</b>'}), Object.assign(el('span'),{innerHTML:'Words: <b>AI</b>'}), Object.assign(el('span'),{innerHTML:'Prompt: <b>You</b>'}));
     m.append(own);
-    if(source==='fallback') m.append(el('div','meta-line','Pre-written example.'));
+    if(source==='fallback') m.append(el('div','meta-line','Pre-written example. Live AI isn’t available in this view.'));
     scrollToEnd();
   };
-  return {m,body,finish};
-}
-
-async function doLook(text, chip){
-  if(chip && chip.key){ const t=THEMES[chip.key]; applyTheme(t); note(chip.key==='original' ? 'Look reset to the original.' : 'Look changed to “'+t.name+'”. The essay’s words didn’t change.'); return; }
   const sample=await getSample();
   if(!sample){
-    const lt=localTheme(text); if(lt){ applyTheme(lt); lookNote(lt); return; }
-    sendToClaude(text);
+    if(fbKey && FALLBACK[fbKey]){ body.textContent=FALLBACK[fbKey]; finish('fallback'); }
+    else { m.remove(); note('Live AI isn’t available in this view. Try asking for a summary, a poem, bullet points or to explain it like you’re 10.'); }
     return;
   }
   try{
-    const t=validTheme(await sample.json(lookPrompt(text),{modelTier:'quick', cache:false}));
-    if(!t) throw new Error('bad theme');
-    applyTheme(t); note('AI restyled the site as “'+t.name+'”. The essay’s words didn’t change.');
-  }catch(e){ const lt=localTheme(text); if(lt){ applyTheme(lt); lookNote(lt); } else handleErr(e,'restyle'); }
-}
-
-async function doWrite(text, chip){
-  const fbKey=(chip&&chip.key)||guessWrite(text);
-  const sample=await getSample();
-  if(!sample){
-    if(fbKey && FALLBACK[fbKey]){ const {body,finish}=aiReply(); body.textContent=FALLBACK[fbKey]; finish('fallback'); return; }
-    sendToClaude(text);
-    return;
-  }
-  const {m,body,finish}=aiReply();
-  try{
-    const r=await sample(writePrompt(text),{cache:false, onText:({text:t})=>{ body.textContent=t; scrollToEnd(); }});
+    const r=await sample(
+      'Here is a student essay, "Who is really creating?" by Andrea Zeidan, about choices and ownership when creating with AI.\n\n<essay>\n'+ESSAY_TEXT+'\n</essay>\n\n'+
+      'A visitor to the essay website asks: "'+text+'"\n\n'+
+      'If they ask you to rewrite or transform the essay, return only the new version as plain text: no title, no markdown symbols like # or **, paragraphs separated by blank lines, and keep it under 450 words. '+
+      'Keep Andrea’s argument and keep classmates’ names (Leila, Alaia, Crystal) attached to the same ideas; never invent new quotes. '+
+      'If they ask a question instead, answer it directly in under 120 words of plain text.',
+      {cache:false, onText:({text:t})=>{ body.textContent=t; scrollToEnd(); }});
     body.textContent=r.text; finish('ai');
   }catch(e){
     if(e && e.text){ body.textContent=e.text; finish('ai'); }
