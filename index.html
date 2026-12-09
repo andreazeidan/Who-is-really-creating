@@ -210,6 +210,7 @@ const THEMES = {
 const HEX = /^#[0-9a-fA-F]{6}$/;
 function lum(hex){const c=[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255).map(v=>v<=.03928?v/12.92:Math.pow((v+.055)/1.055,2.4));return .2126*c[0]+.7152*c[1]+.0722*c[2]}
 function applyTheme(t){
+  try{ CUR_THEME=t; }catch(e){}
   const r=document.documentElement.style;
   ['bg','panel','text','muted','border','accent','bubble'].forEach(k=>r.setProperty('--'+k,t[k]));
   r.setProperty('--on-accent', lum(t.accent)>.45 ? '#111111' : '#ffffff');
@@ -221,6 +222,112 @@ function validTheme(o){
   const t={name:String(o.name||'Custom look').slice(0,40)};
   for(const k of ['bg','panel','text','muted','border','accent','bubble']){ if(!HEX.test(o[k]||'')) return null; t[k]=o[k]; }
   t.body=FONTS[o.body]?o.body:'serif'; t.ui=FONTS[o.ui]?o.ui:'sans';
+  return t;
+}
+
+/* ---------------- local look interpreter (works without live AI) ---------------- */
+let CUR_THEME = THEMES.original;
+const COLORS = {
+  'hot pink':'#FF1F8E','light pink':'#FFD1E6','baby pink':'#FFD1E6','pink':'#FF6FB5','rose':'#E8A0B4','magenta':'#D6249F','fuchsia':'#D6249F',
+  'red':'#E03131','maroon':'#7A1F2B','burgundy':'#7D1D3F','wine':'#7D1D3F','coral':'#FF6F61','salmon':'#FA8072','peach':'#FFCBA4',
+  'orange':'#FF7A1A','gold':'#D4A017','golden':'#D4A017','yellow':'#FFD60A','mustard':'#D9A400','cream':'#FFF8E7','beige':'#EFE3CF','tan':'#D2B48C','brown':'#7B4B2A','chocolate':'#5A3A22',
+  'lime':'#A3E635','mint':'#BFF2DF','sage':'#B7C9A8','olive':'#6B7A2E','green':'#2E9E44','emerald':'#10B981','forest green':'#1E5631',
+  'teal':'#0F9D9A','turquoise':'#2EC4B6','aqua':'#3FD5E0','cyan':'#00B8D9','sky blue':'#87CEEB','baby blue':'#BFE0FF','light blue':'#BFE0FF','blue':'#1E6FD9','royal blue':'#2B4FD8','navy':'#14213D','navy blue':'#14213D',
+  'indigo':'#3F3D9E','violet':'#7F5AF0','purple':'#8E44AD','lilac':'#C8A2C8','lavender':'#C9B6F2',
+  'black':'#111111','white':'#FFFFFF','grey':'#8A8A8A','gray':'#8A8A8A','silver':'#C0C0C0','charcoal':'#2F2F2F'
+};
+const MOODS = [
+  [/bubble ?gum/, {name:'Bubble gum',bg:'#FFD6EC',text:'#5B1A43',accent:'#FF4FA3',ui:'sans',body:'sans'}],
+  [/cotton candy|candy/, {name:'Cotton candy',bg:'#FDE2F3',text:'#3D2A5C',accent:'#4FB3E0',ui:'sans',body:'sans'}],
+  [/barbie/, {name:'Barbie',bg:'#FFE0F0',text:'#4A0F33',accent:'#E0218A',ui:'sans',body:'sans'}],
+  [/deep sea|underwater/, {name:'Deep sea',bg:'#0B2638',text:'#D7F3FF',accent:'#3DD6F5'}],
+  [/ocean|sea\b|waves?/, {name:'Ocean',bg:'#E3F4FA',text:'#0B3954',accent:'#087E8B'}],
+  [/forest|woods|nature|plants?|jungle/, {name:'Forest',bg:'#E8F0E3',text:'#1F3A24',accent:'#3E7C3A'}],
+  [/sunset|dusk/, {name:'Sunset',bg:'#FFE8D6',text:'#4A1C2B',accent:'#F2545B'}],
+  [/coffee|latte|cafe|café/, {name:'Coffee',bg:'#F1E6DA',text:'#3B2418',accent:'#8B5A3C',body:'serif'}],
+  [/midnight|night sky|space|galaxy|stars/, {name:'Midnight',bg:'#0E1330',text:'#E6E8FF',accent:'#8C9EFF'}],
+  [/neon|cyberpunk|futuristic/, {name:'Neon',bg:'#0D0221',text:'#F5F0FF',accent:'#FF2A6D',ui:'mono',body:'mono'}],
+  [/lemon|lemonade|sunshine|sunny/, {name:'Sunshine',bg:'#FFF8D6',text:'#4A3B00',accent:'#E0A800'}],
+  [/cherry|strawberr/, {name:'Cherry',bg:'#FFE5E9',text:'#4D0F1C',accent:'#D7263D'}],
+  [/beach|summer|sand/, {name:'Beach',bg:'#FFF3DC',text:'#3E3220',accent:'#00A6A6'}],
+  [/autumn|fall\b|pumpkin/, {name:'Autumn',bg:'#F7E7D4',text:'#3D2614',accent:'#C8551F',body:'serif'}],
+  [/winter|snow|\bice\b|icy/, {name:'Winter',bg:'#F0F6FB',text:'#1D2D3D',accent:'#5B8DB8'}],
+  [/halloween|spooky/, {name:'Spooky',bg:'#141012',text:'#F5E9DD',accent:'#FF7A00'}],
+  [/christmas|holiday/, {name:'Holiday',bg:'#F6F1EA',text:'#1E3B2A',accent:'#C1272D',body:'serif'}],
+  [/minimal|clean|simple look|plain/, {name:'Minimal',bg:'#FFFFFF',text:'#111111',accent:'#111111',ui:'sans',body:'sans'}],
+  [/matrix|hacker|terminal|code/, 'terminal'],
+  [/newspaper|black and white|print/, 'newspaper'],
+  [/pastel/, 'pastel'],
+  [/dark mode|dark theme|darker|\bdark\b|night mode/, 'dark'],
+  [/light mode|light theme|lighter/, 'original'],
+  [/reset|original|default|go back|normal/, 'original'],
+];
+const TARGETS = [
+  ['text', /\b(text|font colou?r|words|letters|writing|type)\b/],
+  ['bg', /\b(background|bg|backdrop|page|website|site|everything)\b/],
+  ['panel', /\b(sidebar|side bar|panel|menu|left side)\b/],
+  ['accent', /\b(accent|links?|buttons?|highlights?|details|names)\b/],
+  ['bubble', /\b(bubbles?|chat boxes?|messages)\b/],
+];
+function hx(n){ return Math.max(0,Math.min(255,Math.round(n))).toString(16).padStart(2,'0'); }
+function mix(a,b,p){ const A=[1,3,5].map(i=>parseInt(a.slice(i,i+2),16)), B=[1,3,5].map(i=>parseInt(b.slice(i,i+2),16)); return '#'+A.map((v,i)=>hx(v+(B[i]-v)*p)).join(''); }
+function contrast(a,b){ const x=lum(a), y=lum(b); return (Math.max(x,y)+.05)/(Math.min(x,y)+.05); }
+const COLOR_KEYS = Object.keys(COLORS).sort((a,b)=>b.length-a.length);
+const COLOR_RE = new RegExp('(#[0-9a-f]{6}\\b)|\\b(?:(light|dark|pale|pastel|bright|deep|soft)\\s+)?('+COLOR_KEYS.join('|')+')\\b','g');
+const LABELS={};
+function colorFrom(m){ const c=colorFrom0(m); LABELS[c]=m[0].trim(); return c; }
+function colorFrom0(m){
+  if(m[1]) return m[1].toUpperCase();
+  const key=(m[2]?m[2]+' ':'')+m[3];
+  if(COLORS[key]) return COLORS[key];
+  let c=COLORS[m[3]];
+  if(m[2]==='light'||m[2]==='pale'||m[2]==='soft') c=mix(c,'#FFFFFF',.6);
+  else if(m[2]==='pastel') c=mix(c,'#FFFFFF',.72);
+  else if(m[2]==='dark'||m[2]==='deep') c=mix(c,'#000000',.45);
+  return c;
+}
+function localTheme(input){
+  const s=input.toLowerCase();
+  // 1. colours, per clause
+  const set={}; const loose=[]; let rest=s;
+  s.split(/,|;|\band\b|\bwith\b|\bbut\b|\bplus\b/).forEach(cl=>{
+    const found=[...cl.matchAll(COLOR_RE)]; if(!found.length) return;
+    const col=colorFrom(found[0]); rest=rest.replace(found[0][0],' ');
+    const tg=TARGETS.find(([,re])=>re.test(cl));
+    if(tg) set[tg[0]]=col; else loose.push(col);
+  });
+  // 2. mood or preset (from words not used as colours)
+  let base=null, name=null;
+  for(const [re,val] of MOODS){ if(re.test(rest)){ if(typeof val==='string'){ base={...THEMES[val]}; name=THEMES[val].name; } else { base=val; name=val.name; } break; } }
+  // 3. fonts
+  let font=null; if(/\b(mono|monospace|typewriter|code font|computer font)\b/.test(s)) font='mono'; else if(/\bsans\b|sans-serif|modern font/.test(s)) font='sans'; else if(/\bserif\b|classic font|book font|elegant/.test(s)) font='serif';
+  if(!base && !Object.keys(set).length && !loose.length && !font) return null;
+  // 4. build
+  const t={...CUR_THEME, ...(base||{})};
+  if(base && !base.panel){ t.panel=null; t.bubble=null; t.border=null; t.muted=null; }
+  if(base) { t.body=base.body||t.body; t.ui=base.ui||t.ui; }
+  if(loose.length){ const c=loose[0];
+    if(!set.bg && !set.text && loose.length===1){ t.bg = lum(c)>.6 ? c : mix(c,'#FFFFFF',.86); t.accent=c; t.text=null; }
+    else if(!set.bg) set.bg=c; else if(!set.text) set.text=c; else set.accent=c;
+    if(loose[1]){ if(!set.text) set.text=loose[1]; else if(!set.accent) set.accent=loose[1]; }
+  }
+  Object.assign(t,set);
+  if(set.bg && !set.panel) t.panel=null;
+  if(set.bg && !set.bubble) t.bubble=null;
+  if(!t.text || (!set.text && contrast(t.text,t.bg)<4.5)) t.text = lum(t.bg)>.35 ? mix(t.bg,'#000000',.85) : mix(t.bg,'#FFFFFF',.9);
+  if(!set.accent && contrast(t.accent,t.bg)<2.2) t.accent = set.text || t.text;
+  if(set.bg||set.text||base||loose.length){ t.muted=mix(t.text,t.bg,.38); t.border=mix(t.bg,t.text,.16); }
+  if(!t.panel) t.panel=mix(t.bg,t.text,.05);
+  if(!t.bubble) t.bubble=mix(t.bg,t.accent===t.text?t.text:t.accent,.16);
+  if(!t.muted) t.muted=mix(t.text,t.bg,.38);
+  if(!t.border) t.border=mix(t.bg,t.text,.16);
+  if(font){ t.body=font; t.ui=font==='serif'?'sans':font; }
+  // description
+  const parts=[]; const nm=h=>LABELS[h]||'custom';
+  if(set.text) parts.push(nm(set.text)+' text'); if(set.bg) parts.push(nm(set.bg)+' background'); if(set.accent) parts.push(nm(set.accent)+' accents');
+  if(set.panel) parts.push(nm(set.panel)+' sidebar'); if(set.bubble) parts.push(nm(set.bubble)+' bubbles');
+  t.name = name ? name+(parts.length?' with '+parts.join(', '):'') : parts.length ? parts.join(', ') : loose.length ? nm(loose[0])+' look' : (font+' font');
+  t.name = t.name.charAt(0).toUpperCase()+t.name.slice(1);
   return t;
 }
 
@@ -411,7 +518,8 @@ async function run(text, chip){
   if(current!=='essay') openView('essay');
   if(streaming){ clearTimeout(streaming); const s=essayView.querySelector('.skip'); if(s) s.click(); }
   essayView.append(promptMsg('You', text)); scrollToEnd();
-  const isLook = chip ? chip.type==='look' : (LOOK_RE.test(text) && !WRITE_RE.test(text));
+  const STRONG_WRITE=/\b(rewrite|re-write|write|poem|summar|bullet|explain|translate|formal|casual|shorter|longer|story|rap|haiku|tweet|sentences?)\b/i;
+  const isLook = chip ? chip.type==='look' : ((LOOK_RE.test(text) && !WRITE_RE.test(text)) || (!STRONG_WRITE.test(text) && !!localTheme(text)));
   setBusy(true);
   try{ if(isLook) await doLook(text, chip); else await doWrite(text, chip); }
   finally{ setBusy(false); }
@@ -422,7 +530,7 @@ function guessWrite(s){ s=s.toLowerCase(); if(/poem|poetry|rhyme/.test(s)) retur
 async function doLook(text, chip){
   if(chip && chip.key){ const t=THEMES[chip.key]; applyTheme(t); note(chip.key==='original' ? 'Look reset to the original.' : 'Look changed to “'+t.name+'”. The essay’s words didn’t change.'); return; }
   const sample=await getSample();
-  if(!sample){ const g=guessLook(text); if(g){ return doLook(text,{type:'look',key:g}); } note('Live AI isn’t available in this view. Try “dark mode”, “pastel”, “retro terminal” or “newspaper”.'); return; }
+  if(!sample){ const lt=localTheme(text); if(lt){ applyTheme(lt); note('Look changed to “'+lt.name+'”. The essay’s words didn’t change.'); return; } note('Try a colour or a mood, like “pink background with green text”, “ocean”, “bubble gum” or “dark mode”.'); return; }
   try{
     const v=await sample.json(
       'You are restyling a website that shows a student essay inside an AI chat interface. The visitor asked: "'+text+'".\n'+
@@ -432,7 +540,7 @@ async function doLook(text, chip){
     const t=validTheme(v);
     if(!t) throw new Error('bad theme');
     applyTheme(t); note('AI restyled the site as “'+t.name+'”. The essay’s words didn’t change.');
-  }catch(e){ handleErr(e,'restyle'); }
+  }catch(e){ const lt=localTheme(text); if(lt){ applyTheme(lt); note('Look changed to “'+lt.name+'”. The essay’s words didn’t change.'); } else handleErr(e,'restyle'); }
 }
 
 async function doWrite(text, chip){
