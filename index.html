@@ -6,7 +6,7 @@
 <title>Who is really creating?</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:ital,wght@0,400;0,500;0,600;0,700;1,600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:ital,wght@0,400;0,500;0,600;0,700;1,600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&family=JetBrains+Mono:wght@400;500&family=Fredoka:wght@400;500;600&family=Patrick+Hand&family=Special+Elite&family=Playfair+Display:ital,wght@0,500;1,500&display=swap" rel="stylesheet">
 <style>
   :root{
     --bg:#F3EFE6; --panel:#EAE4D7; --text:#16130F; --muted:#6B645A; --border:#D6CEBE; --accent:#D2461E; --bubble:#E3DCCB; --on-accent:#fff;
@@ -201,7 +201,11 @@ const DATA = {"before": [{"id": "before-hyunjin", "name": "Hyunjin Kim", "week":
 const FONTS = {
   serif:'"Newsreader", Georgia, serif',
   sans:'"Inter Tight", system-ui, sans-serif',
-  mono:'"JetBrains Mono", ui-monospace, monospace'
+  mono:'"JetBrains Mono", ui-monospace, monospace',
+  rounded:'"Fredoka", "Inter Tight", system-ui, sans-serif',
+  hand:'"Patrick Hand", "Comic Sans MS", cursive',
+  typewriter:'"Special Elite", "Courier New", monospace',
+  display:'"Playfair Display", Georgia, serif'
 };
 const THEMES = {
   original:{name:'Original',bg:'#F3EFE6',panel:'#EAE4D7',text:'#16130F',muted:'#6B645A',border:'#D6CEBE',accent:'#D2461E',bubble:'#E3DCCB',body:'serif',ui:'sans'},
@@ -240,6 +244,10 @@ const COLORS = {
   'black':'#111111','white':'#FFFFFF','grey':'#8A8A8A','gray':'#8A8A8A','silver':'#C0C0C0','charcoal':'#2F2F2F'
 };
 const MOODS = [
+  [/cartoon|comic|playful|\bfun\b|silly|childish|kids?\b/, {name:'Cartoon',bg:'#FFF1A8',text:'#1B1B1B',accent:'#FF3B3B',ui:'rounded',body:'rounded'}],
+  [/handwritten|hand-?drawn|sketch|doodle|notebook|journal/, {name:'Notebook',bg:'#FDFBF3',text:'#22314F',accent:'#E2574C',ui:'hand',body:'hand'}],
+  [/vintage|old-?fashioned|typewriter|old library|antique/, {name:'Vintage',bg:'#F2E8D5',text:'#3A2C1D',accent:'#8C3B2B',ui:'typewriter',body:'typewriter'}],
+  [/elegant|fancy|luxury|luxurious|magazine|editorial/, {name:'Elegant',bg:'#FAF7F2',text:'#1C1A17',accent:'#A8834B',ui:'sans',body:'display'}],
   [/bubble ?gum/, {name:'Bubble gum',bg:'#FFD6EC',text:'#5B1A43',accent:'#FF4FA3',ui:'sans',body:'sans'}],
   [/cotton candy|candy/, {name:'Cotton candy',bg:'#FDE2F3',text:'#3D2A5C',accent:'#4FB3E0',ui:'sans',body:'sans'}],
   [/barbie/, {name:'Barbie',bg:'#FFE0F0',text:'#4A0F33',accent:'#E0218A',ui:'sans',body:'sans'}],
@@ -303,7 +311,7 @@ function localTheme(input){
   let base=null, name=null;
   for(const [re,val] of MOODS){ if(re.test(rest)){ if(typeof val==='string'){ base={...THEMES[val]}; name=THEMES[val].name; } else { base=val; name=val.name; } break; } }
   // 3. fonts
-  let font=null; if(/\b(mono|monospace|typewriter|code font|computer font)\b/.test(s)) font='mono'; else if(/\bsans\b|sans-serif|modern font/.test(s)) font='sans'; else if(/\bserif\b|classic font|book font|elegant/.test(s)) font='serif';
+  let font=null; if(/\btypewriter\b/.test(s)) font='typewriter'; else if(/handwrit|cursive|comic sans/.test(s)) font='hand'; else if(/rounded|bubbly|cute font|playful font/.test(s)) font='rounded'; else if(/\b(mono|monospace|code font|computer font)\b/.test(s)) font='mono'; else if(/\bsans\b|sans-serif|modern font/.test(s)) font='sans'; else if(/\bserif\b|classic font|book font|elegant/.test(s)) font='serif';
   if(!base && !Object.keys(set).length && !loose.length && !font) return null;
   // 4. build
   const t={...CUR_THEME, ...(base||{})};
@@ -324,7 +332,7 @@ function localTheme(input){
   if(!t.bubble) t.bubble=mix(t.bg,t.accent===t.text?t.text:t.accent,.16);
   if(!t.muted) t.muted=mix(t.text,t.bg,.38);
   if(!t.border) t.border=mix(t.bg,t.text,.16);
-  if(font){ t.body=font; t.ui=font==='serif'?'sans':font; }
+  if(font){ t.body=font; t.ui=(font==='serif'||font==='display')?'sans':font; }
   // description
   const parts=[]; const nm=h=>LABELS[h]||'custom';
   if(set.text) parts.push(nm(set.text)+' text'); if(set.bg) parts.push(nm(set.bg)+' background'); if(set.accent) parts.push(nm(set.accent)+' accents');
@@ -516,15 +524,34 @@ function scrollToEnd(){ requestAnimationFrame(()=>{ scrollEl.scrollTop=scrollEl.
 function setBusy(b){ busy=b; document.querySelectorAll('.chip').forEach(c=>c.disabled=b); updateSend(); }
 let busy=false;
 
+const REWRITE_RE=/\b(rewrite|re-?write|write|written|poem|poetry|summar\w*|bullets?|explain|translate|formal|casual|shorter|longer|story|rap|haiku|tweet|sentences?|paragraphs?|tone|voice|wording|words)\b/i;
+const QUESTION_RE=/(^|\s)(who|what|why|how|when|which|does|is|are|can)\b|\?/i;
+const STRONG_LOOK=/\b(colou?rs?|background|font|typeface|theme|dark mode|light mode|palette|website|site|page|design|look|looks|style|layout)\b/i;
+async function isLookPrompt(text){
+  if(REWRITE_RE.test(text)) return false;
+  if(localTheme(text) || STRONG_LOOK.test(text) || LOOK_RE.test(text)) return true;
+  if(QUESTION_RE.test(text)) return false;
+  const lt=false;
+  // unclear: let live AI decide, if it's here
+  const sample=await getSample();
+  if(sample){
+    try{
+      const v=await sample.json('A visitor typed this into an essay website that looks like an AI chat: "'+text+'".\n'+
+        'Do they want to change how the WEBSITE LOOKS (colours, fonts, visual style, mood of the design) or change/ask about the ESSAY TEXT (rewrite it, change its tone, answer a question)?\n'+
+        'Style words on their own, like "cartoonish", "retro", "spooky", "elegant", "make it fun", usually mean the look. Mentions of words, writing, tone, voice or the essay mean the text.\n'+
+        'Return ONLY {"kind":"look"} or {"kind":"text"}.',{modelTier:'quick',cache:false});
+      if(v && (v.kind==='look'||v.kind==='text')) return v.kind==='look';
+    }catch(e){}
+  }
+  return lt;
+}
 async function run(text, chip){
   if(busy || !text.trim()) return;
   if(current!=='essay') openView('essay');
   if(streaming){ clearTimeout(streaming); const s=essayView.querySelector('.skip'); if(s) s.click(); }
   essayView.append(promptMsg('You', text)); scrollToEnd();
-  const STRONG_WRITE=/\b(rewrite|re-write|write|poem|summar|bullet|explain|translate|formal|casual|shorter|longer|story|rap|haiku|tweet|sentences?)\b/i;
-  const isLook = chip ? chip.type==='look' : ((LOOK_RE.test(text) && !WRITE_RE.test(text)) || (!STRONG_WRITE.test(text) && !!localTheme(text)));
   setBusy(true);
-  try{ if(isLook) await doLook(text, chip); else await doWrite(text, chip); }
+  try{ const isLook = chip ? chip.type==='look' : await isLookPrompt(text); if(isLook) await doLook(text, chip); else await doWrite(text, chip); }
   finally{ setBusy(false); }
 }
 
@@ -548,7 +575,7 @@ async function doLook(text, chip){
   try{
     const v=await sample.json(
       'You are restyling a website that shows a student essay inside an AI chat interface. The visitor asked: "'+text+'".\n'+
-      'Return ONLY a JSON object with these keys: name (2-4 word name for the look), bg, panel, text, muted, border, accent, bubble (each a 6-digit hex colour like #1A2B3C), body and ui (each one of "serif", "sans", "mono").\n'+
+      'Return ONLY a JSON object with these keys: name (2-4 word name for the look), bg, panel, text, muted, border, accent, bubble (each a 6-digit hex colour like #1A2B3C), body and ui (each one of "serif", "sans", "mono", "rounded" (playful, bubbly, cartoon), "hand" (handwritten, comic), "typewriter" (old, vintage), "display" (elegant, fancy, magazine)).\n'+
       'bg is the page background, panel the sidebar, bubble the prompt bubbles. text must have strong contrast with bg, panel and bubble; muted must still be readable on bg. Respect the request as closely as possible.',
       {modelTier:'quick', cache:false});
     const t=validTheme(v);
