@@ -549,9 +549,6 @@ async function doWrite(text, chip){
   const typing=el('div','typing'); typing.append(el('i'),el('i'),el('i')); body.append(typing);
   m.append(head, body); essayView.append(m); scrollToEnd();
   const finish=(source)=>{
-    const own=el('div','own');
-    own.append(Object.assign(el('span'),{innerHTML:'Ideas: <b>Andrea</b>'}), Object.assign(el('span'),{innerHTML:'Words: <b>AI</b>'}), Object.assign(el('span'),{innerHTML:'Prompt: <b>You</b>'}));
-    m.append(own);
     if(source==='fallback') m.append(el('div','meta-line','Pre-written example. Live AI isn’t available in this view.'));
     scrollToEnd();
   };
