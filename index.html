@@ -121,6 +121,11 @@
   .skip:hover{color:var(--accent);border-color:var(--accent)}
   .jump{display:inline-flex;margin-top:14px;border:1px solid var(--accent);color:var(--accent);background:transparent;border-radius:99px;padding:7px 14px;font-size:13px;cursor:pointer}
   .jump:hover{background:var(--accent);color:var(--on-accent)}
+  .offer{display:inline-block;max-width:560px;text-align:center;border:1px dashed var(--border);border-radius:16px;padding:16px 18px}
+  .offer p{margin:0 0 10px;font-size:13px;line-height:1.5;color:var(--muted)}
+  .offer .jump{margin-top:2px}
+  .bar{height:6px;border-radius:99px;background:var(--border);overflow:hidden;width:280px;max-width:100%;margin:0 auto}
+  .bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .3s}
   .pager{display:flex;justify-content:space-between;gap:12px;margin-top:40px;padding-top:18px;border-top:1px solid var(--border)}
   .pager button{border:0;background:transparent;cursor:pointer;font-size:13px;color:var(--muted);padding:4px 0;text-align:left;max-width:48%}
   .pager button:last-child{text-align:right}
@@ -527,48 +532,134 @@ async function run(text, chip){
 
 function guessLook(s){ s=s.toLowerCase(); if(/dark|night|black/.test(s)) return 'dark'; if(/pastel|soft|pink|lavender/.test(s)) return 'pastel'; if(/terminal|retro|hacker|code|green/.test(s)) return 'terminal'; if(/newspaper|news|print|black and white/.test(s)) return 'newspaper'; if(/reset|original|default|back/.test(s)) return 'original'; return null; }
 function guessWrite(s){ s=s.toLowerCase(); if(/poem|poetry|rhyme/.test(s)) return 'poem'; if(/summar|shorter|short|sentences|tl;?dr/.test(s)) return 'short'; if(/\b10\b|kid|child|simple|simply/.test(s)) return 'kid'; if(/bullet|list|points/.test(s)) return 'bullets'; return null; }
-async function doLook(text, chip){
-  if(chip && chip.key){ const t=THEMES[chip.key]; applyTheme(t); note(chip.key==='original' ? 'Look reset to the original.' : 'Look changed to “'+t.name+'”. The essay’s words didn’t change.'); return; }
-  const sample=await getSample();
-  if(!sample){ const lt=localTheme(text); if(lt){ applyTheme(lt); note('Look changed to “'+lt.name+'”. The essay’s words didn’t change.'); return; } note('Try a colour or a mood, like “pink background with green text”, “ocean”, “bubble gum” or “dark mode”.'); return; }
-  try{
-    const v=await sample.json(
-      'You are restyling a website that shows a student essay inside an AI chat interface. The visitor asked: "'+text+'".\n'+
-      'Return ONLY a JSON object with these keys: name (2-4 word name for the look), bg, panel, text, muted, border, accent, bubble (each a 6-digit hex colour like #1A2B3C), body and ui (each one of "serif", "sans", "mono").\n'+
-      'bg is the page background, panel the sidebar, bubble the prompt bubbles. text must have strong contrast with bg, panel and bubble; muted must still be readable on bg. Respect the request as closely as possible.',
-      {modelTier:'quick', cache:false});
-    const t=validTheme(v);
-    if(!t) throw new Error('bad theme');
-    applyTheme(t); note('AI restyled the site as “'+t.name+'”. The essay’s words didn’t change.');
-  }catch(e){ const lt=localTheme(text); if(lt){ applyTheme(lt); note('Look changed to “'+lt.name+'”. The essay’s words didn’t change.'); } else handleErr(e,'restyle'); }
-}
+function lookPrompt(text){ return 'You are restyling a website that shows a student essay inside an AI chat interface. The visitor asked: "'+text+'".\n'+
+  'Return ONLY a JSON object with these keys: name (2-4 word name for the look), bg, panel, text, muted, border, accent, bubble (each a 6-digit hex colour like #1A2B3C), body and ui (each one of "serif", "sans", "mono").\n'+
+  'bg is the page background, panel the sidebar, bubble the prompt bubbles. text must have strong contrast with bg, panel and bubble; muted must still be readable on bg. Respect the request as closely as possible.'; }
+function writePrompt(text){ return 'Here is a student essay, "Who is really creating?" by Andrea Zeidan, about choices and ownership when creating with AI.\n\n<essay>\n'+ESSAY_TEXT+'\n</essay>\n\n'+
+  'A visitor to the essay website asks: "'+text+'"\n\n'+
+  'If they ask you to rewrite or transform the essay, return only the new version as plain text: no title, no markdown symbols like # or **, paragraphs separated by blank lines, and keep it under 450 words. '+
+  'Keep Andrea’s argument and keep classmates’ names (Leila, Alaia, Crystal) attached to the same ideas; never invent new quotes. '+
+  'If they ask a question instead, answer it directly in under 120 words of plain text.'; }
+function parseJSON(s){ const m=String(s||'').match(/\{[\s\S]*\}/); if(!m) return null; try{ return JSON.parse(m[0]); }catch(e){ return null; } }
+const lookNote = t => note('Look changed to “'+t.name+'”. The essay’s words didn’t change.');
 
-async function doWrite(text, chip){
-  const fbKey=(chip&&chip.key)||guessWrite(text);
-  const m=el('div','msg reply'); const head=replyHead('AI','AI','AI-generated',true); const body=el('div','body pre');
-  const typing=el('div','typing'); typing.append(el('i'),el('i'),el('i')); body.append(typing);
+/* ---------------- in-browser AI (used when the page isn't opened in Claude) ---------------- */
+const WEBLLM_URL='https://cdn.jsdelivr.net/npm/@mlc-ai/web-llm@0.2/+esm';
+const WEBLLM_MODELS=['Qwen2.5-1.5B-Instruct-q4f16_1-MLC','Llama-3.2-1B-Instruct-q4f16_1-MLC','Qwen2.5-1.5B-Instruct-q4f32_1-MLC','Llama-3.2-1B-Instruct-q4f32_1-MLC'];
+let localEngine=null, localLoading=null, pendingPrompt=null;
+const LS_KEY='wirc-local-ai';
+function lsGet(){ try{ return localStorage.getItem(LS_KEY); }catch(e){ return null; } }
+function lsSet(v){ try{ localStorage.setItem(LS_KEY,v); }catch(e){} }
+async function gpuInfo(){ try{ if(!navigator.gpu) return null; const a=await navigator.gpu.requestAdapter(); return a ? {f16:a.features.has('shader-f16')} : null; }catch(e){ return null; } }
+function loadLocalAI(onProgress){
+  if(localEngine) return Promise.resolve(localEngine);
+  if(localLoading) return localLoading;
+  localLoading=(async()=>{
+    const gpu=await gpuInfo(); if(!gpu) throw {code:'no_webgpu'};
+    let webllm; try{ webllm=await import(WEBLLM_URL); }catch(e){ throw {code:'no_lib'}; }
+    const ids=new Set(((webllm.prebuiltAppConfig||{}).model_list||[]).map(m=>m.model_id));
+    const pick=WEBLLM_MODELS.filter(id=>gpu.f16 || !id.includes('q4f16')).find(id=>ids.has(id));
+    if(!pick) throw {code:'no_model'};
+    localEngine=await webllm.CreateMLCEngine(pick,{initProgressCallback:r=>onProgress&&onProgress(r)});
+    lsSet('1');
+    return localEngine;
+  })();
+  localLoading.catch(()=>{ localLoading=null; });
+  return localLoading;
+}
+async function localChat(prompt,{onText,json}={}){
+  const res=await localEngine.chat.completions.create({messages:[{role:'user',content:prompt}],temperature:json?0.3:0.7,max_tokens:json?320:900,stream:true});
+  let out=''; for await (const ch of res){ const d=(ch.choices&&ch.choices[0]&&ch.choices[0].delta&&ch.choices[0].delta.content)||''; if(d){ out+=d; if(onText) onText(out); } }
+  return out;
+}
+function localAIError(e){
+  const code=e&&e.code;
+  if(code==='no_webgpu') note('This browser can’t run the in-browser AI. Try the latest Chrome or Edge on a newer computer.');
+  else if(code==='no_lib'||code==='no_model') note('The in-browser AI couldn’t load. Check your internet connection and try again.');
+  else note('The in-browser AI ran into a problem. Try again, or try a shorter prompt.');
+}
+function offerLocalAI(text, kind){
+  pendingPrompt={text,kind};
+  const n=el('div','msg note ai-offer'); const box=el('div','offer');
+  box.append(el('p',null,'This prompt needs AI. You can run a small AI model right in your browser: free and private, but it downloads about 1 GB the first time (works best in Chrome or Edge).'));
+  const go=el('button','jump','Turn on in-browser AI'); go.type='button';
+  go.addEventListener('click',()=>{ n.remove(); startLocalAI(); });
+  box.append(go); n.append(box); essayView.append(n); scrollToEnd();
+}
+async function startLocalAI(){
+  const p=pendingPrompt; pendingPrompt=null;
+  const n=el('div','msg note'); const box=el('div','offer'); const lbl=el('p',null,'Loading the in-browser AI…'); const bar=el('div','bar'); const fill=el('i'); bar.append(fill); box.append(lbl,bar); n.append(box); essayView.append(n); scrollToEnd();
+  setBusy(true);
+  try{
+    await loadLocalAI(r=>{ const pct=Math.round((r.progress||0)*100); fill.style.width=pct+'%'; lbl.textContent='Loading the in-browser AI… '+pct+'%'; });
+    n.remove();
+    if(p){ if(p.kind==='look') await localLook(p.text); else await localWrite(p.text); }
+  }catch(e){ n.remove(); localAIError(e); }
+  finally{ setBusy(false); }
+}
+async function needLocal(text, kind){
+  if(localEngine) return true;
+  const gpu=await gpuInfo();
+  if(!gpu){ note('This prompt needs AI, and this browser can’t run the in-browser AI. Try the latest Chrome or Edge on a newer computer.'); return false; }
+  if(lsGet()==='1'){ pendingPrompt={text,kind}; setBusy(false); await startLocalAI(); return false; }
+  offerLocalAI(text, kind); return false;
+}
+async function localLook(text){
+  note('Thinking…'); const thinking=essayView.lastElementChild;
+  try{
+    const out=await localChat(lookPrompt(text),{json:true});
+    thinking.remove();
+    const th=validTheme(parseJSON(out));
+    if(th){ applyTheme(th); note('AI restyled the site as “'+th.name+'”. The essay’s words didn’t change.'); }
+    else note('The in-browser AI couldn’t turn that into a look. Try describing colours or a mood.');
+  }catch(e){ thinking.remove(); localAIError(e); }
+}
+async function localWrite(text){
+  const {m,body,finish}=aiReply('Runs in your browser');
+  try{ const out=await localChat(writePrompt(text),{onText:s=>{ body.textContent=s; scrollToEnd(); }}); body.textContent=out.replace(/\*\*|^#+\s*/gm,''); finish('ai'); }
+  catch(e){ m.remove(); localAIError(e); }
+}
+function aiReply(extraTag){
+  const m=el('div','msg reply'); const head=replyHead('AI','AI','AI-generated',true);
+  if(extraTag) head.append(el('span','tag',extraTag));
+  const body=el('div','body pre'); const typing=el('div','typing'); typing.append(el('i'),el('i'),el('i')); body.append(typing);
   m.append(head, body); essayView.append(m); scrollToEnd();
   const finish=(source)=>{
     const own=el('div','own');
     own.append(Object.assign(el('span'),{innerHTML:'Ideas: <b>Andrea</b>'}), Object.assign(el('span'),{innerHTML:'Words: <b>AI</b>'}), Object.assign(el('span'),{innerHTML:'Prompt: <b>You</b>'}));
     m.append(own);
-    if(source==='fallback') m.append(el('div','meta-line','Pre-written example. Live AI isn’t available in this view.'));
+    if(source==='fallback') m.append(el('div','meta-line','Pre-written example.'));
     scrollToEnd();
   };
+  return {m,body,finish};
+}
+
+async function doLook(text, chip){
+  if(chip && chip.key){ const t=THEMES[chip.key]; applyTheme(t); note(chip.key==='original' ? 'Look reset to the original.' : 'Look changed to “'+t.name+'”. The essay’s words didn’t change.'); return; }
   const sample=await getSample();
   if(!sample){
-    if(fbKey && FALLBACK[fbKey]){ body.textContent=FALLBACK[fbKey]; finish('fallback'); }
-    else { m.remove(); note('Live AI isn’t available in this view. Try asking for a summary, a poem, bullet points or to explain it like you’re 10.'); }
+    const lt=localTheme(text); if(lt){ applyTheme(lt); lookNote(lt); return; }
+    if(await needLocal(text,'look')) await localLook(text);
     return;
   }
   try{
-    const r=await sample(
-      'Here is a student essay, "Who is really creating?" by Andrea Zeidan, about choices and ownership when creating with AI.\n\n<essay>\n'+ESSAY_TEXT+'\n</essay>\n\n'+
-      'A visitor to the essay website asks: "'+text+'"\n\n'+
-      'If they ask you to rewrite or transform the essay, return only the new version as plain text: no title, no markdown symbols like # or **, paragraphs separated by blank lines, and keep it under 450 words. '+
-      'Keep Andrea’s argument and keep classmates’ names (Leila, Alaia, Crystal) attached to the same ideas; never invent new quotes. '+
-      'If they ask a question instead, answer it directly in under 120 words of plain text.',
-      {cache:false, onText:({text:t})=>{ body.textContent=t; scrollToEnd(); }});
+    const t=validTheme(await sample.json(lookPrompt(text),{modelTier:'quick', cache:false}));
+    if(!t) throw new Error('bad theme');
+    applyTheme(t); note('AI restyled the site as “'+t.name+'”. The essay’s words didn’t change.');
+  }catch(e){ const lt=localTheme(text); if(lt){ applyTheme(lt); lookNote(lt); } else handleErr(e,'restyle'); }
+}
+
+async function doWrite(text, chip){
+  const fbKey=(chip&&chip.key)||guessWrite(text);
+  const sample=await getSample();
+  if(!sample){
+    if(fbKey && FALLBACK[fbKey] && !localEngine){ const {body,finish}=aiReply(); body.textContent=FALLBACK[fbKey]; finish('fallback'); return; }
+    if(await needLocal(text,'write')) await localWrite(text);
+    return;
+  }
+  const {m,body,finish}=aiReply();
+  try{
+    const r=await sample(writePrompt(text),{cache:false, onText:({text:t})=>{ body.textContent=t; scrollToEnd(); }});
     body.textContent=r.text; finish('ai');
   }catch(e){
     if(e && e.text){ body.textContent=e.text; finish('ai'); }
